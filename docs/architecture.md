@@ -63,6 +63,8 @@ PixiJS ticker (App のコンストラクタで 1 本だけ登録)
 ### 本編 1 フレーム（GameScene.update）
 
 ```text
+state.elapsedMs += deltaMs
+  -> backJustPressed なら Title へ exit (finalScore を渡して return)
 InputState (input.ts)
   -> stepPlayerPhysics(player, input, deltaMs)     速度だけを進める (physics.ts)
   -> integratePosition(player, deltaMs)            次フレーム候補位置 nextX / nextY (physics.ts)
@@ -70,7 +72,7 @@ InputState (input.ts)
   -> プレイヤー位置へ反映、画面左右クランプ、落下フェイルセーフ
   -> fireJustPressed なら ShurikenSystem.tryFire()、ShurikenSystem.update()
   -> EnemySystem.update(deltaMs, { random: Math.random, rects })
-  -> 手裏剣 vs 敵: collectHits() -> 先頭 1 件だけ recycle + EnemySystem.kill() -> スコア加算
+  -> 手裏剣 vs 敵: collectHits() -> 敵 1 体あたり先頭 1 件だけ recycle + EnemySystem.kill() -> スコア加算
   -> プレイヤー vs 敵: EnemySystem.collidesWithPlayer() -> 当たれば GameOver へ exit
   -> Graphics へ位置・向き (facing で scale.x 反転) を反映
 ```
@@ -95,7 +97,7 @@ Scene.exit({ mode, finalScore? })   (Scene.ts の exit ハンドラ)
 ```
 
 - シーンは動的 `import()` で読み込む。遷移中フラグ `isTransitioning` でガードし、動的 import 中に別遷移が走って `replaceScene` が二重に実行されることを防ぐ（`src/game/App.ts`）。
-- `GameOverScene` からは直接ゲームに戻らず Title を経由する。Title が `finalScore` を受けて前回スコアを表示する（`src/game/scenes/GameOverScene.ts`、`src/game/scenes/TitleScene.ts`）。
+- `GameOverScene` からは直接ゲームに戻らず Title を経由する。Title が `finalScore` を受けて前回スコアを表示する（`finalScore` が定義済みかつ >0 のときだけ表示する）（`src/game/scenes/GameOverScene.ts`、`src/game/scenes/TitleScene.ts`）。
 - `GameOverScene` には 400ms の入力ディレイがあり、直前の入力で即座に遷移してしまうことを防ぐ（`src/game/scenes/GameOverScene.ts`）。
 
 ## 主要設計判断
@@ -154,7 +156,7 @@ Scene.exit({ mode, finalScore? })   (Scene.ts の exit ハンドラ)
   - 速度の符号だけで決めると、1 つ目の矩形で `velocity.x = 0` にした後、隣接する 2 つ目の矩形では if/else のどちらにも入らず押し戻されずに残るバグになる。
   - めり込み深さ判定なら `velocity = 0` でも常に最短距離方向へ押し戻せる。
   - 実装は両者を組み合わせる: 符号が 0 でなければ進行方向基準、0 なら深さ基準。Y 軸も同じ規則で、深さ基準で上に乗れば `isOnGround`、下へ押し出せば `hitCeiling` を立てる。
-- 押し戻した軸の速度は 0 にし、解決のたびに AABB を再計算して次の矩形との判定に使う。戻り値は確定位置と `isOnGround` / `hitCeiling` / `hitWall` で、接地フラグは翌フレームの物理（ジャンプ可否・横移動可否）の入力になる。
+- 押し戻した軸の速度は 0 にし、解決のたびに AABB の座標フィールドだけを更新して次の矩形との判定に使う。戻り値は確定位置と `isOnGround` / `hitCeiling` / `hitWall` で、接地フラグは翌フレームの物理（ジャンプ可否・横移動可否）の入力になる。
 
 ### 入力: edge トリガの確定とタッチ仕様（input.ts）
 
@@ -165,11 +167,11 @@ Scene.exit({ mode, finalScore? })   (Scene.ts の exit ハンドラ)
 - タッチはバーチャルパッド（丸い十字キー UI）を使わない（Issue #9 で禁止）。画面そのものを入力面にする:
   - 左半分長押し = 左移動、右半分長押し = 右移動。タッチ開始時点で left/right が有効になる（「半分タッチ」最優先）。
   - 両半分同時タッチ、または上スワイプ（開始位置から y が -30px 以上）= ジャンプ。
-  - 短タップ（200ms 以内かつ移動量 10px 未満）= 手裏剣。ただしジャンプが発火したタッチは短タップとして扱わない（`jumpFired` で除外）。
+  - 短タップ（200ms 以内かつ移動量 10px 以下）= 手裏剣。ただしジャンプが発火したタッチは短タップとして扱わない（`jumpFired` で除外）。
   - しきい値は `TOUCH.tapMaxMs = 200`、`TOUCH.tapMaxMoveDist = 10`、`TOUCH.swipeUpThresholdPx = 30`。
 - 複数指の扱い: 同じ side を 2 本で押して片方を離しても、残りの指がその side を維持する。ジャンプ解除も「この指が `jumpFired` を立てていて、残りの指のいずれも立てていない」ときだけ行う。
 - 座標は canvas の表示矩形から論理座標へ換算する（`STAGE_WIDTH / rect.width`）。左右の判定は論理座標の半分（400）で行う。
-- リスナは Pixi の `eventMode` ではなく window レベルで受ける。シーン切替時のリスナ残留を避けるためであり、canvas 上のイベントだけに反応するよう対象判定で絞る。`destroy()` で全リスナを解除する。
+- リスナは Pixi の `eventMode` ではなく window レベルで受ける。シーン切替時のリスナ残留を避けるためである。入力リスナの対象判定（`ev.target !== canvas`）は `onPointerDown` のみであり、canvas 上のイベントだけに反応するのはその判定による。`destroy()` で全リスナを解除する。
 
 ### 手裏剣: オブジェクトプールと貫通なし（shuriken.ts）
 
@@ -180,7 +182,7 @@ Scene.exit({ mode, finalScore? })   (Scene.ts の exit ハンドラ)
 - 速度は `speed = 500 px/sec`、向きは `player.facing`。発射位置はプレイヤー中心から facing 方向へ 20px。
 - 回転は `rotationPerFrame = 0.3` が 60fps 基準の値なので、`deltaMs / (1000/60)` でスケールしてフレームレート非依存にする。
 - 画面外（左右に 50px の余裕を持たせた範囲）に出たら回収する。
-- ヒットは `collectHits(enemyAabb)` がインデックス一覧を返すだけにとどめ、回収は呼び出し側が行う。`GameScene` 側の判断として、同一フレームで複数当たっても先頭 1 件だけを回収する（貫通なし。「1 撃滅 = 1 手裏剣消費」の方が予期しやすいため。`src/game/scenes/GameScene.ts`）。
+- ヒットは `collectHits(enemyAabb)` がインデックス一覧を返すだけにとどめ、回収は呼び出し側が行う。`GameScene` 側の判断として、同一フレームで複数当たっても敵 1 体あたり先頭 1 件だけを回収する（貫通なし。「1 撃滅 = 1 手裏剣消費」の方が予期しやすいため。`src/game/scenes/GameScene.ts`）。
 
 ### 敵: 累積タイマによるスポーンと 2 種の挙動（enemy.ts）
 
@@ -191,7 +193,7 @@ Scene.exit({ mode, finalScore? })   (Scene.ts の exit ハンドラ)
 - walker: 地面上を `walkerSpeed = 60 px/sec` で歩き、足元（中心の 2px 下）に地面が無くなったら方向を反転し、1 フレーム分戻して張り出さないようにする。スポーン位置は「ステージ全幅を覆う矩形の最も上の top」を地面とみなしてその上に置く。中段プラットフォームへのスポーンは現状未対応である（`findGroundY` のコメント）。
 - faller: 画面上から `fallerSpeedMin = 100`〜`fallerSpeedMax = 200 px/sec` のランダムな初速で落下し、下降重力の半分（`GRAVITY * 0.5`）で加速して上限でクランプする。プラットフォームに当たったらその場で消滅し、歩行敵には化けない（シンプルに保つ判断）。
 - 画面外（下 80px／左右 80px の余裕）に出た敵は回収し、配列が 64 を超えたら dead な要素を圧縮する。
-- スコア加算（`scoreOnKill = 10`）とプレイヤー接触時の GameOver は `EnemySystem` の責務ではなく `GameScene` 側の責務である。`EnemySystem` は `collidesWithPlayer` / `forEachAlive` / `kill` の問い合わせと操作だけを提供する。
+- スコア加算とプレイヤー接触時の GameOver は `EnemySystem` の責務ではなく `GameScene` 側の責務である。スコア加算は `GameScene` 側で 10 がハードコードされており、`ENEMY.scoreOnKill` 定数（= 10）とは連動していない。`EnemySystem` は `collidesWithPlayer` / `forEachAlive` / `kill` の問い合わせと操作だけを提供する。
 - `stopSpawning()` は `spawnTimerMs = -Infinity` にして以降のスポーンを止める（GameOver 時）。
 
 ### 地形: ハードコード配置（terrain.ts）
