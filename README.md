@@ -56,6 +56,10 @@ http://localhost:3000/legend-of-window-ninja/ で開く。
 | `npm run lint`      | ESLint                                   |
 | `npm run format`    | Prettier                                 |
 
+## ドキュメント
+
+- [docs/architecture.md](docs/architecture.md) — モジュール責務・データフロー・主要設計判断（物理／衝突／定数の根拠）
+
 ## ライセンス
 
 MIT
