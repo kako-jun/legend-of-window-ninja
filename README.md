@@ -1,5 +1,10 @@
 # Legend of Window Ninja
 
+<p>
+  <a href="https://nostalgic.llll-ll.com"><img src="https://api.nostalgic.llll-ll.com/visit?action=increment&id=github-f99cff83&format=image&theme=github" alt="Visitors" align="middle"></a>
+  <a href="https://nostalgic.llll-ll.com/yokoso"><img src="https://api.nostalgic.llll-ll.com/yokoso?action=get&id=github-f99cff83&format=image" alt="Welcome" align="middle"></a>
+</p>
+
 ブラウザベースの忍者アクションゲーム。手裏剣を投げて敵を倒せ。
 
 影の伝説（NES, 1985）の実機計測値に基づく物理挙動を再現することを目指している。
